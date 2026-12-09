@@ -1,0 +1,42 @@
+#!/bin/sh
+# Rejects commit messages that break the repository's commit rules:
+#  - no AI attribution: co-author trailers for AI tools, "Generated with/by"
+#    lines, links to agent sessions or the robot emoji;
+#  - a Conventional Commits subject of at most 72 characters.
+# Mentioning Claude Code as a subject of the work ("feat: scan Claude Code
+# hooks") is fine; only attribution is refused.
+
+msg_file="$1"
+
+# Lines git drops anyway: comments and everything below the scissors line.
+body=$(sed -e '/^# -\{8,\} >8 -\{8,\}$/,$d' -e '/^#/d' "$msg_file")
+subject=$(printf '%s\n' "$body" | sed -n '/[^[:space:]]/{p;q;}')
+
+fail() {
+  printf 'commit-msg: %s\n' "$1" >&2
+  printf 'commit-msg: see "Commit rules" in CLAUDE.md\n' >&2
+  exit 1
+}
+
+ai_tools='claude|anthropic|openai|chatgpt|gpt-[0-9]|copilot|cursor|gemini|codex|devin|aider|windsurf|cody|opencode|agentkit'
+attribution=$(printf '%s\n' "$body" | grep -n -i -E \
+  -e "^[[:space:]]*co-authored-by:.*($ai_tools|noreply@)" \
+  -e "generated (with|by|using) " \
+  -e "(written|created|authored) (with|by) .*($ai_tools)" \
+  -e "claude\.(ai|com)/" \
+  -e "(session|conversation)[ _-]?(id|url|link)?:" \
+  -e "^[[:space:]]*(assisted|reviewed|signed-off|helped)-by:.*($ai_tools)" \
+  -e "🤖" | head -1)
+[ -n "$attribution" ] && fail "AI attribution is not allowed in commit messages (line ${attribution%%:*}: ${attribution#*:})"
+
+# Messages git writes itself.
+case "$subject" in
+  Merge\ *|Revert\ *|fixup!\ *|squash!\ *|amend!\ *) exit 0 ;;
+esac
+
+printf '%s\n' "$subject" | grep -q -E '^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-z0-9._/-]+\))?!?: [^ ].*' \
+  || fail "subject must follow Conventional Commits, e.g. \"feat(scan): follow external marketplace plugins\" (got: $subject)"
+
+[ "${#subject}" -le 72 ] || fail "subject is ${#subject} characters; keep it at 72 or fewer"
+
+exit 0

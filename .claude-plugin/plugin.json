@@ -1,0 +1,22 @@
+{
+  "name": "agentbastion",
+  "version": "0.1.0",
+  "description": "Agent guard for Claude Code. Scans a plugin or skill repository before you install it (hooks, MCP servers, inline commands, pre-approved tools, project settings, plugins pulled from other repositories), then checks every skill when it is loaded: content digest, signed publishers, revocation, static scan, optional semantic review and a local allow/review/block policy.",
+  "author": {
+    "name": "KiOnCloud"
+  },
+  "license": "MIT",
+  "keywords": [
+    "security",
+    "agent",
+    "guard",
+    "plugins",
+    "skills",
+    "hooks",
+    "mcp",
+    "supply-chain",
+    "claude-code"
+  ],
+  "homepage": "https://github.com/KiOnCloud/agentbastion",
+  "repository": "https://github.com/KiOnCloud/agentbastion"
+}

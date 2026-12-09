@@ -1,0 +1,14 @@
+{
+  "name": "agentbastion",
+  "owner": {
+    "name": "KiOnCloud"
+  },
+  "description": "Marketplace for agentbastion, the agent guard for Claude Code.",
+  "plugins": [
+    {
+      "name": "agentbastion",
+      "source": "./",
+      "description": "Know what an agent plugin will run before you install it, and guard what it loads afterwards."
+    }
+  ]
+}

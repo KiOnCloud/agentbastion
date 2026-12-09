@@ -1,0 +1,36 @@
+{
+  "name": "agentbastion",
+  "version": "0.1.0",
+  "description": "Agent guard for Claude Code: know what an agent plugin will run before you install it, and guard what it loads afterwards.",
+  "private": true,
+  "license": "MIT",
+  "bin": {
+    "agentbastion": "bin/agentbastion.js"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "prepare": "git config core.hooksPath scripts/git-hooks || true"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": [
+    "security",
+    "agent",
+    "guard",
+    "plugins",
+    "skills",
+    "hooks",
+    "mcp",
+    "supply-chain",
+    "claude-code"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/KiOnCloud/agentbastion"
+  },
+  "homepage": "https://github.com/KiOnCloud/agentbastion#readme",
+  "bugs": {
+    "url": "https://github.com/KiOnCloud/agentbastion/issues"
+  }
+}
