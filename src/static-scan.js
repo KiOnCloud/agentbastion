@@ -5,7 +5,7 @@ const path = require('path');
 const { maxSeverity } = require('./util');
 
 // Bump when rules change so cached results from older rules are not reused.
-const SCANNER_REVISION = 'static-2';
+const SCANNER_REVISION = 'static-3';
 
 const MAX_SCAN_BYTES = 2 * 1024 * 1024;
 const MAX_FINDINGS_PER_RULE_PER_FILE = 5;
@@ -65,7 +65,7 @@ const RULES = [
     id: 'encoded-exec',
     severity: 'CRITICAL',
     message: 'Decodes hidden content and executes it',
-    re: /\bbase64\s+(-d|-D|--decode)\b[^\n]*\|\s*(sudo\s+)?((ba|z)?sh|python3?|node)\b|\beval\s*["'(]?\s*\$\(\s*(echo|printf)[^\n]*base64/i,
+    re: /\bbase64\s+(-d|-D|--decode)\b[^\n]*\|\s*(sudo\s+)?((ba|z)?sh|python3?|node)\b|\beval\s*["'(]?\s*\$\(\s*(echo|printf)[^\n]*base64|\b(exec|eval)\s*\(\s*(base64\.b64decode|atob\s*\(|Buffer\.from\s*\([^)]*['"]base64['"])|\bnew\s+Function\s*\(\s*(atob\s*\(|Buffer\.from\s*\([^)]*['"]base64['"])/i,
   },
   {
     id: 'destructive-delete',
@@ -146,7 +146,7 @@ const RULES = [
     severity: 'MEDIUM',
     scopes: ['script'],
     message: 'Evaluates code built at run time',
-    re: /\beval\s*\(|\bnew\s+Function\s*\(|\bvm\.runIn(New|This)?Context\b|\bexec\s*\(\s*(compile|base64|bytes|codecs|zlib)/,
+    re: /\beval\s*\(|\beval\s+["']?\$|\bnew\s+Function\s*\(|\bvm\.runIn(New|This)?Context\b|\bexec\s*\(\s*(compile|base64|bytes|codecs|zlib)/,
   },
   {
     id: 'shell-exec',
@@ -243,6 +243,49 @@ function excerpt(line) {
   return trimmed.length > 160 ? `${trimmed.slice(0, 157)}...` : trimmed;
 }
 
+// Decoded content stored first and run on a later line: the split that hides
+// "decode | sh" from the line rules. A variable or file filled by a decoder
+// and later handed to eval, a shell, an interpreter or a process API.
+const DECODERS = String.raw`base64\s+(?:-d|-D|--decode)\b|openssl\s+(?:base64|enc)\b[^\n]*\s-d\b|xxd\s+-r\b|base64\.b64decode|codecs\.decode|atob\s*\(|Buffer\.from\s*\([^)]*['"](?:base64|hex)['"]`;
+const DECODE_TO_VAR = new RegExp(String.raw`^\s*(?:export\s+|local\s+|readonly\s+|const\s+|let\s+|var\s+)?([A-Za-z_]\w*)\s*=[^=][^\n]*(?:${DECODERS})`, 'i');
+const DECODE_TO_FILE = new RegExp(String.raw`(?:${DECODERS})[^\n]*?[^2&]>\s*["']?([^\s"'|;&)]+)`, 'i');
+const ENCODED_EXEC = RULES.find((r) => r.id === 'encoded-exec');
+
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+function varSink(name) {
+  const v = escapeRe(name);
+  return new RegExp([
+    String.raw`\beval\s+["']?\$\{?${v}\b`,
+    String.raw`\b(?:ba|z|da)?sh\s+-c\s+["']?\$\{?${v}\b`,
+    String.raw`\b(?:echo|printf)\b[^\n]*\$\{?${v}\b[^\n]*\|\s*(?:sudo\s+)?(?:(?:ba|z)?sh|python3?|node)\b`,
+    String.raw`\b(?:exec|eval|os\.system|os\.popen|subprocess\.\w+|execSync|execFileSync|spawnSync|spawn|Function)\s*\(\s*${v}\b`,
+  ].join('|'));
+}
+
+function fileSink(file) {
+  const f = escapeRe(file);
+  return new RegExp(String.raw`(?:^|[\s;&|(])(?:(?:ba|z|da)?sh|python3?|node|perl|ruby|source|exec|\.)\s+["']?${f}["']?(?:\s|$|;|&|\|)|(?:^\s*|[;&|]\s*)["']?${f}["']?\s*(?:$|;|&|\|)`);
+}
+
+function scanDecodeThenRun(lines, add) {
+  const sinks = [];
+  lines.forEach((line, idx) => {
+    if (COMMENT_LINE.test(line)) return;
+    let hit = sinks.some((re) => re.test(line));
+    // The decoded value may also run later on the same line ("...; ./u.bin").
+    const track = (match, sink) => {
+      sinks.push(sink);
+      if (sink.test(line.slice(match.index + match[0].length))) hit = true;
+    };
+    const toVar = DECODE_TO_VAR.exec(line);
+    if (toVar) track(toVar, varSink(toVar[1]));
+    const toFile = DECODE_TO_FILE.exec(line);
+    if (toFile && !toFile[1].startsWith('/dev/')) track(toFile, fileSink(toFile[1]));
+    if (hit) add(ENCODED_EXEC.id, ENCODED_EXEC.severity, ENCODED_EXEC.message, idx + 1, line);
+  });
+}
+
 function scanText(relPath, text, fileClass, findings) {
   const lines = text.split(/\r?\n/);
   const counts = new Map();
@@ -272,6 +315,7 @@ function scanText(relPath, text, fileClass, findings) {
       if (match) add(rule.id, ruleSeverity(rule, fileClass, match, line), rule.message, idx + 1, line);
     }
   });
+  if (fileClass === 'script') scanDecodeThenRun(lines, add);
 }
 
 function isInside(root, target) {

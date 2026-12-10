@@ -102,7 +102,7 @@ How risk is set:
 
 The static scan reads every file and never executes or follows links. Rules cover:
 - download-and-run and reverse shells;
-- encoded execution, destructive deletes and disabling OS protection;
+- encoded execution, including a payload decoded into a variable or file and run on a later line, destructive deletes and disabling OS protection;
 - credential access and exfiltration hosts;
 - persistence and agent config tampering;
 - permission bypass and quarantine stripping;
